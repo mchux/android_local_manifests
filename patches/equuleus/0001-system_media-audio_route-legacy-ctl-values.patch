@@ -1,0 +1,183 @@
+diff --git a/audio_route/Android.bp b/audio_route/Android.bp
+index fbe23aa..35ba2d0 100644
+--- a/audio_route/Android.bp
++++ b/audio_route/Android.bp
+@@ -21,7 +21,10 @@ cc_defaults {
+     cflags: [
+         "-Wall",
+         "-Werror",
+-    ],
++    ] + select(soong_config_variable("libaudioroute", "legacy_ctl_values"), {
++        true: ["-DLEGACY_CTL_VALUES"],
++        default: [],
++    }),
+ }
+ 
+ cc_library_shared {
+diff --git a/audio_route/audio_route.c b/audio_route/audio_route.c
+index 285efef..d0d2481 100644
+--- a/audio_route/audio_route.c
++++ b/audio_route/audio_route.c
+@@ -66,7 +66,9 @@ struct ctl_values {
+         void *ptr;
+         unsigned char *bytes;
+     };
++#ifndef LEGACY_CTL_VALUES
+     unsigned int byte_size;
++#endif
+ };
+ 
+ struct mixer_state {
+@@ -143,18 +145,27 @@ static int ctl_values_alloc(struct ctl_values *value, unsigned int num_values,
+         return -1;
+ 
+     value->ptr = ptr;
++#ifndef LEGACY_CTL_VALUES
+     value->byte_size = num_values * value_sz;
++#endif
+     return 0;
+ }
+ 
+-static void ctl_values_copy(struct ctl_values *dst, const struct ctl_values *src)
++static void ctl_values_copy(struct ctl_values *dst, const struct ctl_values *src,
++                            unsigned int num_values, enum mixer_ctl_type type)
+ {
++#ifndef LEGACY_CTL_VALUES
+     /*
+      this should only be used for copying among "ctl_values"-es of a "mixer_state", all of them
+      will be allocated the same size of buffers according to "num_values" obtained from mixer ctl.
+      */
++    (void)num_values;
++    (void)type;
+     memcpy(dst->ptr, src->ptr, src->byte_size);
+     dst->byte_size = src->byte_size;
++#else
++    memcpy(dst->ptr, src->ptr, num_values * sizeof_ctl_type(type));
++#endif
+ }
+ 
+ /* path functions */
+@@ -366,7 +377,8 @@ static int path_add_setting(struct audio_route *ar, struct mixer_path *path,
+         return rc;
+     }
+     /* copy all values */
+-    ctl_values_copy(&path->setting[path_index].value, &setting->value);
++    ctl_values_copy(&path->setting[path_index].value, &setting->value,
++                    setting->num_values, setting->type);
+ 
+     return 0;
+ }
+@@ -426,7 +438,9 @@ static int path_add_value(struct audio_route *ar, struct mixer_path *path,
+             /* update the number of values (bytes) from input "mixer_value" */
+             for (i = 0; i < mixer_value->num_values_in_array; i++)
+                 path->setting[path_index].value.bytes[i] = mixer_value->values[i];
++#ifndef LEGACY_CTL_VALUES
+             path->setting[path_index].value.byte_size = mixer_value->num_values_in_array;
++#endif
+         } else if (path->setting[path_index].type == MIXER_CTL_TYPE_INT) {
+             for (i = 0; i < num_values; i++)
+                 path->setting[path_index].value.integer[i] = mixer_value->values[i];
+@@ -481,7 +495,8 @@ static int path_apply(struct audio_route *ar, struct mixer_path *path)
+         type = mixer_ctl_get_type(ctl);
+         if (!is_supported_ctl_type(type))
+             continue;
+-        ctl_values_copy(&ar->mixer_state[ctl_index].new_value, &path->setting[i].value);
++        ctl_values_copy(&ar->mixer_state[ctl_index].new_value, &path->setting[i].value,
++                        path->setting[i].num_values, type);
+     }
+ 
+     return 0;
+@@ -503,7 +518,8 @@ static int path_reset(struct audio_route *ar, struct mixer_path *path)
+             continue;
+         /* reset the value(s) */
+         ctl_values_copy(&ar->mixer_state[ctl_index].new_value,
+-                        &ar->mixer_state[ctl_index].reset_value);
++                        &ar->mixer_state[ctl_index].reset_value,
++                        ar->mixer_state[ctl_index].num_values, type);
+     }
+ 
+     return 0;
+@@ -777,7 +793,9 @@ static void start_tag(void *data, const XML_Char *tag_name,
+                        and update the number of bytes */
+                     for (i = 0; i < num_values_in_array; i++)
+                         ar->mixer_state[ctl_index].new_value.bytes[i] = value_array[i];
++#ifndef LEGACY_CTL_VALUES
+                     ar->mixer_state[ctl_index].new_value.byte_size = num_values_in_array;
++#endif
+                 } else {
+                     /* set all values the same except for CTL_TYPE_BYTE and CTL_TYPE_INT */
+                     for (i = 0; i < ar->mixer_state[ctl_index].num_values; i++)
+@@ -864,7 +882,8 @@ static int alloc_mixer_state(struct audio_route *ar)
+         else
+             mixer_ctl_get_array(ctl, ar->mixer_state[i].old_value.ptr, num_values);
+ 
+-        ctl_values_copy(&ar->mixer_state[i].new_value, &ar->mixer_state[i].old_value);
++        ctl_values_copy(&ar->mixer_state[i].new_value, &ar->mixer_state[i].old_value,
++                        num_values, type);
+     }
+ 
+     return 0;
+@@ -901,11 +920,15 @@ static void mixer_set_value_if_changed(struct mixer_state *ms)
+          for tlv-typed ctl, "mixer_ctl_set_array()" should specify the length of data to
+          be set, thus the data can be wrapped into tlv format correctly by Tinyalsa.
+          */
++#ifndef LEGACY_CTL_VALUES
+         num_bytes = ctl_is_tlv_byte_type(ctl) ? ms->new_value.byte_size : ms->num_values;
++#else
++        num_bytes = ms->num_values;
++#endif
+         for (i = 0; i < num_bytes; i++) {
+             if (ms->old_value.bytes[i] != ms->new_value.bytes[i]) {
+                 mixer_ctl_set_array(ctl, ms->new_value.ptr, num_bytes);
+-                ctl_values_copy(&ms->old_value, &ms->new_value);
++                ctl_values_copy(&ms->old_value, &ms->new_value, ms->num_values, type);
+                 return;
+             }
+         }
+@@ -913,7 +936,7 @@ static void mixer_set_value_if_changed(struct mixer_state *ms)
+         for (i = 0; i < ms->num_values; i++) {
+             if (ms->old_value.enumerated[i] != ms->new_value.enumerated[i]) {
+                 mixer_ctl_set_value(ctl, 0, ms->new_value.enumerated[0]);
+-                ctl_values_copy(&ms->old_value, &ms->new_value);
++                ctl_values_copy(&ms->old_value, &ms->new_value, ms->num_values, type);
+                 return;
+             }
+         }
+@@ -921,7 +944,7 @@ static void mixer_set_value_if_changed(struct mixer_state *ms)
+         for (i = 0; i < ms->num_values; i++) {
+             if (ms->old_value.integer[i] != ms->new_value.integer[i]) {
+                 mixer_ctl_set_array(ctl, ms->new_value.ptr, ms->num_values);
+-                ctl_values_copy(&ms->old_value, &ms->new_value);
++                ctl_values_copy(&ms->old_value, &ms->new_value, ms->num_values, type);
+                 return;
+             }
+         }
+@@ -962,7 +985,8 @@ static void save_mixer_state(struct audio_route *ar)
+         if (!is_supported_ctl_type(type))
+             continue;
+ 
+-        ctl_values_copy(&ar->mixer_state[i].reset_value, &ar->mixer_state[i].new_value);
++        ctl_values_copy(&ar->mixer_state[i].reset_value, &ar->mixer_state[i].new_value,
++                        ar->mixer_state[i].num_values, type);
+     }
+ }
+ 
+@@ -978,7 +1002,8 @@ void audio_route_reset(struct audio_route *ar)
+         if (!is_supported_ctl_type(type))
+             continue;
+ 
+-        ctl_values_copy(&ar->mixer_state[i].new_value, &ar->mixer_state[i].reset_value);
++        ctl_values_copy(&ar->mixer_state[i].new_value, &ar->mixer_state[i].reset_value,
++                        ar->mixer_state[i].num_values, type);
+     }
+ }
+ 
+@@ -1065,7 +1090,7 @@ static int audio_route_update_path(struct audio_route *ar, const char *name, int
+                 ALOGD("%s: skip to reset mixer control '%s' in path '%s' "
+                     "because it is still needed by other paths", __func__,
+                     mixer_ctl_get_name(ms->ctl), name);
+-                ctl_values_copy(&ms->new_value, &ms->old_value);
++                ctl_values_copy(&ms->new_value, &ms->old_value, ms->num_values, type);
+                 continue;
+             }
+         } else if (!reverse) {

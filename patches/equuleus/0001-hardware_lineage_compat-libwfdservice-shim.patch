@@ -1,0 +1,32 @@
+diff --git a/libwfdservice/libwfdservice_shim.cpp b/libwfdservice/libwfdservice_shim.cpp
+index 64d8b38..9132284 100644
+--- a/libwfdservice/libwfdservice_shim.cpp
++++ b/libwfdservice/libwfdservice_shim.cpp
+@@ -33,9 +33,24 @@ extern "C" int _ZN18WiFiDisplaySession31broadcastWifiDisplayAudioIntentEb(
+     devDescr->setName("WFD proxy device");
+     devDescr->writeToParcelable(&audioPortFw);
+ 
+-    AudioSystem::setDeviceConnectionState(
+-            enabled ? AUDIO_POLICY_DEVICE_STATE_AVAILABLE : AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
+-            audioPortFw.hal, AUDIO_FORMAT_PCM, false);
++    using SetDeviceConnectionStateFn = android::status_t (*)(
++            audio_policy_dev_state_t, const AudioPort&, audio_format_t, bool);
++    static auto setDeviceConnectionState = reinterpret_cast<SetDeviceConnectionStateFn>(
++            dlsym(RTLD_DEFAULT,
++                  "_ZN7android11AudioSystem24setDeviceConnectionStateE24audio_policy_dev_state_tRKNS_5media5audio6common9AudioPortE14audio_format_tb"));
++    if (!setDeviceConnectionState) {
++        void* handle = dlopen("libaudiobase.so", RTLD_LAZY);
++        if (handle) {
++            setDeviceConnectionState = reinterpret_cast<SetDeviceConnectionStateFn>(
++                    dlsym(handle,
++                          "_ZN7android11AudioSystem24setDeviceConnectionStateE24audio_policy_dev_state_tRKNS_5media5audio6common9AudioPortE14audio_format_tb"));
++        }
++    }
++    if (setDeviceConnectionState) {
++        setDeviceConnectionState(
++                enabled ? AUDIO_POLICY_DEVICE_STATE_AVAILABLE : AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
++                audioPortFw.hal, AUDIO_FORMAT_PCM, false);
++    }
+ 
+     return 0;
+ }

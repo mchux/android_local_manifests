@@ -1,0 +1,60 @@
+diff --git a/media/libaudioclient/AudioTrack.cpp b/media/libaudioclient/AudioTrack.cpp
+index 6b9b69a..a3aa326 100644
+--- a/media/libaudioclient/AudioTrack.cpp
++++ b/media/libaudioclient/AudioTrack.cpp
+@@ -4050,3 +4050,55 @@ void AudioTrack::AudioTrackCallback::setAudioTrackCallback(
+ }
+ 
+ } // namespace android
++
++#ifndef __LP64__
++#include <dlfcn.h>
++
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wreturn-type-c-linkage"
++
++extern "C" {
++
++android::String8 _ZN7android11AudioSystem13getParametersEiRKNS_7String8E(
++        audio_io_handle_t ioHandle, const android::String8& keys) {
++    using Fn = android::String8 (*)(audio_io_handle_t, const android::String8&);
++    static auto fn = reinterpret_cast<Fn>(
++            dlsym(RTLD_NEXT, "_ZN7android11AudioSystem13getParametersEiRKNS_7String8E"));
++    return fn ? fn(ioHandle, keys) : android::String8();
++}
++
++android::status_t _ZN7android11AudioSystem13setParametersEiRKNS_7String8E(
++        audio_io_handle_t ioHandle, const android::String8& keyValuePairs) {
++    using Fn = android::status_t (*)(audio_io_handle_t, const android::String8&);
++    static auto fn = reinterpret_cast<Fn>(
++            dlsym(RTLD_NEXT, "_ZN7android11AudioSystem13setParametersEiRKNS_7String8E"));
++    return fn ? fn(ioHandle, keyValuePairs) : android::NO_INIT;
++}
++
++uintptr_t _ZN7android11AudioSystem16addErrorCallbackEPFviE(void (*cb)(int)) {
++    using Fn = uintptr_t (*)(void (*)(int));
++    static auto fn = reinterpret_cast<Fn>(
++            dlsym(RTLD_NEXT, "_ZN7android11AudioSystem16addErrorCallbackEPFviE"));
++    return fn ? fn(cb) : 0;
++}
++
++void _ZN7android11AudioSystem19removeErrorCallbackEj(unsigned int cb) {
++    using Fn = void (*)(unsigned int);
++    static auto fn = reinterpret_cast<Fn>(
++            dlsym(RTLD_NEXT, "_ZN7android11AudioSystem19removeErrorCallbackEj"));
++    if (fn) fn(cb);
++}
++
++android::status_t _ZN7android11AudioSystem24setDeviceConnectionStateE24audio_policy_dev_state_tRKNS_5media5audio6common9AudioPortE14audio_format_t(
++        audio_policy_dev_state_t state,
++        const android::media::audio::common::AudioPort& port,
++        audio_format_t encodedFormat) {
++    return android::AudioSystem::setDeviceConnectionState(state, port, encodedFormat, false);
++}
++
++} // extern "C"
++
++#pragma clang diagnostic pop
++#endif
++
++

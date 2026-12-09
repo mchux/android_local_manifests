@@ -1,0 +1,54 @@
+diff --git a/core/java/com/android/internal/policy/AxDialogBlurController.java b/core/java/com/android/internal/policy/AxDialogBlurController.java
+index 999a02cdd..56bf90aab 100644
+--- a/core/java/com/android/internal/policy/AxDialogBlurController.java
++++ b/core/java/com/android/internal/policy/AxDialogBlurController.java
+@@ -122,7 +122,8 @@ public final class AxDialogBlurController {
+         mRootView = rootView;
+         mToastParams = toastParams;
+         mResolver = context.getContentResolver();
+-        mHandler = new Handler(Looper.getMainLooper());
++        Looper looper = Looper.myLooper();
++        mHandler = new Handler(looper != null ? looper : Looper.getMainLooper());
+         mWindowManager = windowManager;
+         mSettingsObserver = new ContentObserver(mHandler) {
+             @Override
+diff --git a/services/core/java/com/android/server/am/PhantomProcessList.java b/services/core/java/com/android/server/am/PhantomProcessList.java
+index 01d92a7db..a08371ca6 100644
+--- a/services/core/java/com/android/server/am/PhantomProcessList.java
++++ b/services/core/java/com/android/server/am/PhantomProcessList.java
+@@ -418,23 +418,27 @@ public final class PhantomProcessList {
+                     synchronized (mService.mPidsSelfLocked) {
+                         Collections.sort(mTempPhantomProcesses, (a, b) -> {
+                             final ProcessRecord ra = mService.mPidsSelfLocked.get(a.mPpid);
++                            final ProcessRecord rb = mService.mPidsSelfLocked.get(b.mPpid);
++                            if (ra == null && rb == null) {
++                                // Both parents are gone; fall back to mKnownSince so that the
++                                // comparator stays antisymmetric (strict weak ordering).
++                                // In case of identical oom adj, younger one first
++                                return Long.compare(b.mKnownSince, a.mKnownSince);
++                            }
+                             if (ra == null) {
+                                 // parent is gone, this process should have been killed too
+                                 return 1;
+                             }
+-                            final ProcessRecord rb = mService.mPidsSelfLocked.get(b.mPpid);
+                             if (rb == null) {
+                                 // parent is gone, this process should have been killed too
+                                 return -1;
+                             }
+-                            if (ra.getCurAdj() != rb.getCurAdj()) {
+-                                return ra.getCurAdj() - rb.getCurAdj();
+-                            }
+-                            if (a.mKnownSince != b.mKnownSince) {
+-                                // In case of identical oom adj, younger one first
+-                                return a.mKnownSince < b.mKnownSince ? 1 : -1;
++                            final int adjCompare = Integer.compare(ra.getCurAdj(), rb.getCurAdj());
++                            if (adjCompare != 0) {
++                                return adjCompare;
+                             }
+-                            return 0;
++                            // In case of identical oom adj, younger one first
++                            return Long.compare(b.mKnownSince, a.mKnownSince);
+                         });
+                     }
+                     for (int i = mTempPhantomProcesses.size() - 1;
