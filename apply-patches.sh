@@ -142,7 +142,8 @@ apply_equuleus() {
 apply_common() {
     local dir="$SCRIPT_DIR/patches/common"
     echo "== common: Android 17 platform patches"
-    apply_patch "frameworks/base" "$dir/0001-frameworks_base-axdialog-and-phantom-process-fix.patch"
+    apply_patch "frameworks/base" "$dir/0001-frameworks_base-phantom-process-fix.patch"
+    apply_patch "packages/services/OmniJaws" "$dir/0001-omnijaws-missing-strings.patch"
     apply_patch "vendor/lineage" "$dir/0001-vendor_lineage-disable-system-triggered-profiling.patch"
 }
 

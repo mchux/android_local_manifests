@@ -5,7 +5,7 @@ for two Qualcomm devices that are not fully supported by stock upstream trees:
 
 | Device | Codename | SoC | Base |
 | --- | --- | --- | --- |
-| Realme GT7 Pro | `pista` (RMX5010) | Snapdragon 8 Elite (`sm8750`) | LineageOS 24.0 |
+| Realme GT7 Pro | `pista` (RMX5010) | Snapdragon 8 Elite (`sm8750`) | Evolution-X `cnb` |
 | Xiaomi Mi 8 Pro / UD | `equuleus` | Snapdragon 845 (`sdm845`) | Evolution-X `cnb` |
 
 This repository holds three things:
@@ -14,7 +14,7 @@ This repository holds three things:
    repositories at forks instead of the untouched upstreams.
 2. **`patches/`** - patches for the shared platform repositories that cannot be
    carried by a single device tree (`frameworks/av`, `system/media`,
-   `hardware/lineage/compat`, `frameworks/base`, `vendor/lineage`).
+   `hardware/lineage/compat`, `frameworks/base`, `packages/services/OmniJaws`, `vendor/lineage`).
 3. **`apply-patches.sh`** - idempotent patch applier for those platform repos.
 
 Nothing here is device-private: no vendor blobs, signing keys, network
@@ -28,9 +28,11 @@ credentials, or machine-specific paths are stored in this repository.
 ├── equuleus.xml
 ├── pista.xml
 ├── README.md
+├── snapshots/pista-20261227.xml
 └── patches
     ├── common
-    │   ├── 0001-frameworks_base-axdialog-and-phantom-process-fix.patch
+    │   ├── 0001-frameworks_base-phantom-process-fix.patch
+    │   ├── 0001-omnijaws-missing-strings.patch
     │   └── 0001-vendor_lineage-disable-system-triggered-profiling.patch
     └── equuleus
         ├── 0001-frameworks_av-audiotrack-shim.patch
@@ -51,6 +53,7 @@ reference. Everything else still resolves to the original upstream.
 | Path | Repository | Branch |
 | --- | --- | --- |
 | `device/realme/pista` | `mchux/android_device_realme_pista` | `lineage-24.0` |
+| `kernel/oneplus/sm8750` | `mchux/android_kernel_oneplus_sm8750` | `lineage-24.0` |
 
 ### equuleus
 
@@ -63,56 +66,54 @@ reference. Everything else still resolves to the original upstream.
 | `device/qcom/sepolicy_vndr/legacy-um` | `mchux/android_device_qcom_sepolicy_vndr` | `lineage-24.0-legacy-um` |
 | `vendor/xiaomi/sdm845-common` | `mchux/vendor_xiaomi_sdm845-common` | `cnb` |
 
-The system-level repositories (`frameworks/av`, `system/media`,
-`hardware/lineage/compat`, `frameworks/base`, `vendor/lineage`, `build/soong`)
-are intentionally **not** forked. Their changes are distributed as the patches
-in `patches/` and applied on top of the upstream trees after `repo sync`.
+## Evolution X 17 / 12.5 snapshot for pista
 
-## Reproducing a build
+Tag `pista-20261227` records the sources for the 27 December 2026 build.
+The full manifest pins 1,275 projects, including the companion equuleus
+projects that shared this checkout. The SM8750 kernel includes SukiSU Nova,
+SUSFS, BBR and IP sets. IPv6 NAT stays disabled for VINTF compatibility.
+The device tree includes the FusionLight setting and the charging overlay.
 
-### 1. Initialize the tree
+### Use the pinned sources
 
-`pista`:
-
-```bash
-repo init -u https://github.com/Evolution-X/manifest -b cnb --git-lfs
-cp pista.xml .repo/local_manifests/pista.xml
-repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags
-```
-
-`equuleus`:
+Start in an empty Android source directory. The full manifest already
+includes both devices. Leave `.repo/local_manifests` empty for this workflow.
 
 ```bash
-repo init -u https://github.com/Evolution-X/manifest -b cnb --git-lfs
-cp equuleus.xml .repo/local_manifests/equuleus.xml
-repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags
-```
-
-The manifests are additive overlays: they only override the projects listed
-inside them, so keep the stock `default.xml` and snippets in place.
-
-### 2. Apply the platform patches
-
-```bash
-./apply-patches.sh --target equuleus --tree "$PWD"
-# or, for a single-device workflow:
-./apply-patches.sh --target pista --tree "$PWD"
-# preview without touching the tree:
-./apply-patches.sh --target all --tree "$PWD" --dry-run
-```
-
-The script uses `git apply --check` (and a reverse check) before applying, so
-re-running it after a successful run reports `already applied` and skips
-instead of failing. Any patch that does not apply cleanly is reported and the
-script exits non-zero - fix the conflict by hand rather than forcing it.
-
-### 3. Build
-
-```bash
+repo init -u https://github.com/mchux/android_local_manifests.git \
+  -b refs/tags/pista-20261227 -m snapshots/pista-20261227.xml --git-lfs
+repo sync -c -j8 --no-clone-bundle
+.repo/manifests/apply-patches.sh --target all --tree "$PWD"
 source build/envsetup.sh
-lunch lineage_<codename>-bp1a-userdebug   # equuleus / pista
-mka bacon
+lunch lineage_pista-userdebug
+mka evolution -j24
 ```
+
+The build used the shared checkout with all six patches. Set the job count
+to suit available memory. Signing keys and host-specific Soong memory
+settings stay local. A rebuild with other keys will have a different digest.
+The original signed OTA passed the signature and payload checks. Device
+boot and runtime behaviour remain unverified.
+
+### Track upstream branches
+
+For a fresh rolling checkout, choose `pista` or `equuleus`. Set `archive` to
+the path of a separate clone of this repository.
+
+```bash
+archive=/path/to/android_local_manifests
+device=pista
+repo init -u https://github.com/Evolution-X/manifest -b cnb --git-lfs
+mkdir -p .repo/local_manifests
+cp "$archive/$device.xml" .repo/local_manifests/
+repo sync -c -j8 --no-clone-bundle
+"$archive/apply-patches.sh" --target "$device" --tree "$PWD" --dry-run
+"$archive/apply-patches.sh" --target "$device" --tree "$PWD"
+```
+
+The two overlays can also be combined. In that case use `--target all`.
+The equuleus overlay replaces the upstream legacy-um policy project at
+the same path. Check patch compatibility after each upstream sync.
 
 ## Change summary
 
@@ -178,19 +179,16 @@ mka bacon
 - `hardware/lineage/compat`: resolve
   `AudioSystem::setDeviceConnectionState` at runtime via `dlsym` instead of
   linking against the removed symbol.
-- `frameworks/base`: `AxDialogBlurController` fix and `PhantomProcessList`
-  adjustments that stop phantom processes from being over-killed.
+- `frameworks/base`: keep the `PhantomProcessList` comparator consistent
+  when both parent records disappear. The upstream dialog blur refactor
+  supersedes the previous local change.
+- `packages/services/OmniJaws`: restore the missing icon theme and picker strings.
 - `vendor/lineage`: ship an `android.os.profiling` aconfig flag value
   (`system_triggered_profiling_new` = `DISABLED`) so Lineage does not inherit
   AOSP's default system-triggered profiling behaviour.
 
-## Notes and limitations
+## Patch checks
 
-- These patches are validated only to the extent described above: each one
-  applies cleanly onto a pristine checkout of the pinned upstream commit, and
-  the resulting working tree matches the tree the patch was exported from.
-  Boot/behaviour validation is tracked separately on real hardware.
-- `apply-patches.sh` expects every target repository to be a git checkout
-  managed by `repo`; it refuses to run against a plain tarball tree.
-- The kernel changes are build- and policy-level fixes only; no behaviour of the
-  sdm845 hardware is claimed beyond what has been verified on device.
+All six patches were replayed against the clean base files. The eight
+resulting files matched the build checkout byte for byte. A second pass
+skipped all six patches. This check covers patch application only.

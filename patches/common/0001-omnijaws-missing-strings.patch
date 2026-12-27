@@ -1,0 +1,16 @@
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index c4b7384..acda73f 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -16,3 +16,11 @@
+     <!-- Visual Crossing API key preference title -->
+     <string name="omnijaws_visual_crossing_key" translatable="false">Visual Crossing API key</string>
++
++    <!-- Icon theme options, named by icon colour -->
++    <string name="omnijaws_icons_dark" translatable="false">Dark icons</string>
++    <string name="omnijaws_icons_light" translatable="false">Light icons</string>
++
++    <!-- Icon pack picker actions -->
++    <string name="omnijaws_weather_icon_pack_more">More icon packs</string>
++    <string name="omnijaws_back">Back</string>
+ </resources>
